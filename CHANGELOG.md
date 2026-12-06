@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-06
+
+### Fixed
+
+- A caller's `AbortSignal.timeout()` is now a `TIMEOUT`. It aborts with a `DOMException` named `TimeoutError`, which `toAIError` only recognised by the name `AbortError`, so a request that ran out of time came back as `UNKNOWN` with no hint.
+- Once the caller's own `signal` has fired, `process()` and `processStream()` stop: no retry and no fallback provider. Before, a retryable error that arrived with the signal already aborted could start another attempt, or hand the request to the next provider, after the caller had given up. A `TIMEOUT` the provider reports while the signal is still live is retried as before.
+
 ## [2.4.0] - 2026-12-06
 
 ### Fixed
