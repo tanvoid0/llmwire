@@ -318,6 +318,15 @@ function isAbort(e: unknown): boolean {
   return !!e && typeof e === 'object' && (e as { name?: string }).name === 'AbortError';
 }
 
+/**
+ * `AbortSignal.timeout()` aborts with a DOMException named `TimeoutError`, not
+ * `AbortError`. That is a deadline passing, so it is a TIMEOUT: filing it as
+ * UNKNOWN told the caller a model that was only slow had failed outright.
+ */
+function isTimeout(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as { name?: string }).name === 'TimeoutError';
+}
+
 /** undici's `fetch failed` carries the socket error on `cause.code`. */
 function socketCode(e: unknown): string | undefined {
   const cause = (e as { cause?: { code?: string; errors?: Array<{ code?: string }> } })?.cause;
@@ -346,6 +355,8 @@ export function toAIError(error: unknown, ctx: ClassifyContext): AIError {
   let code: AIErrorCode = 'UNKNOWN';
   if (isAbort(error)) {
     code = 'ABORTED';
+  } else if (isTimeout(error)) {
+    code = 'TIMEOUT';
   } else if (sc && UNREACHABLE_CODES.has(sc)) {
     code = 'PROVIDER_UNREACHABLE';
   } else if (error instanceof TypeError && /fetch failed|network/i.test(message)) {

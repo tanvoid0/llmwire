@@ -119,4 +119,17 @@ describe('httpJson timeout and abort', () => {
     expect(err.name).toBe('AbortError');
     expect(toAIError(err, { provider: 'x' }).code).toBe('ABORTED');
   });
+
+  test("a caller's AbortSignal.timeout() propagates as TimeoutError and toAIError classifies it as TIMEOUT", async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+      });
+    });
+    const err = await httpJson('http://x.test/json', { signal: AbortSignal.timeout(20) }).catch((e) => e);
+    expect(err.name).toBe('TimeoutError');
+    const classified = toAIError(err, { provider: 'x' });
+    expect(classified.code).toBe('TIMEOUT');
+    expect(classified.hint).toBeTruthy();
+  });
 });

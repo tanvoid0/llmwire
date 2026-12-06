@@ -299,7 +299,10 @@ export class AIFactory {
         last = result;
         const err = result.errorInfo!;
         const budget = SINGLE_RETRY.has(err.code) ? Math.min(1, this.retry.retries) : this.retry.retries;
-        const willRetry = err.retryable && attempt < budget && err.code !== 'ABORTED';
+        // Once the caller's own signal has fired, its deadline or cancel has
+        // passed: a TIMEOUT from `AbortSignal.timeout()` is retryable by code,
+        // but another attempt (or provider) would start after the caller gave up.
+        const willRetry = err.retryable && attempt < budget && err.code !== 'ABORTED' && !request.signal?.aborted;
         await this.hook('onError', { provider: provider.providerId, model: request.modelId, error: err, willRetry });
         if (!willRetry) break;
         retryCount++;
@@ -311,7 +314,7 @@ export class AIFactory {
           return this.finish(this.failure(provider, reason, request.modelId), started, retryCount, fallbackUsed);
         }
       }
-      if (last?.errorInfo?.code === 'ABORTED') break;
+      if (last?.errorInfo?.code === 'ABORTED' || request.signal?.aborted) break;
       if (chain.length > 1) this.log('warn', `${provider.providerName} failed (${last?.errorInfo?.code ?? 'UNKNOWN'}: ${last?.error}); trying the next provider`);
     }
     return this.finish(last!, started, retryCount, fallbackUsed);
@@ -445,9 +448,10 @@ export class AIFactory {
         } catch (error) {
           lastError = toAIError(error, { provider: provider.providerId, providerName: provider.providerName, model: request.modelId });
           const budget = SINGLE_RETRY.has(lastError.code) ? Math.min(1, this.retry.retries) : this.retry.retries;
-          const willRetry = lastError.retryable && attempt < budget && lastError.code !== 'ABORTED';
+          // As in process(): the caller's own signal firing ends the call here.
+          const willRetry = lastError.retryable && attempt < budget && lastError.code !== 'ABORTED' && !request.signal?.aborted;
           await this.hook('onError', { provider: provider.providerId, model: request.modelId, error: lastError, willRetry });
-          if (lastError.code === 'ABORTED') throw lastError;
+          if (lastError.code === 'ABORTED' || request.signal?.aborted) throw lastError;
           if (!willRetry) break;
           const delay = retryDelay(attempt + 1, this.retry, lastError.retryAfterMs);
           this.log('warn', `${provider.providerName} stream failed (${lastError.code}); retry ${attempt + 1}/${this.retry.retries} in ${delay}ms`);

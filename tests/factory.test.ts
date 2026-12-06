@@ -137,6 +137,54 @@ describe('retry and fallback', () => {
     expect(res.errorInfo?.code).toBe('ABORTED');
     expect(attempts).toBe(1);
   });
+
+  /** A provider that answers only by failing with the signal's reason once it fires. */
+  const hangs = (id: string, order: string[]) =>
+    makeProvider(id, {
+      process: (req: AIRequest) => {
+        order.push(id);
+        return new Promise((_resolve, reject) => {
+          const signal = req.signal!;
+          if (signal.aborted) return reject(signal.reason);
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
+      async *processStream(req: AIRequest) {
+        order.push(id);
+        const signal = req.signal!;
+        await new Promise((_resolve, reject) => {
+          if (signal.aborted) return reject(signal.reason);
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
+    });
+
+  test("a caller's AbortSignal.timeout() is a TIMEOUT, neither retried nor handed to a fallback", async () => {
+    const order: string[] = [];
+    const factory = new AIFactory({ providers: [hangs('a', order), hangs('b', order)], defaultProvider: 'a', fallbackProviders: ['b'], retries: 2 });
+    const res = await factory.process({ prompt: 'hi', signal: AbortSignal.timeout(20) });
+    expect(res.errorInfo?.code).toBe('TIMEOUT');
+    expect(res.retryCount).toBe(0);
+    expect(order).toEqual(['a']);
+  });
+
+  test("the same holds for processStream: the caller's deadline ends the call", async () => {
+    const order: string[] = [];
+    const factory = new AIFactory({ providers: [hangs('a', order), hangs('b', order)], defaultProvider: 'a', fallbackProviders: ['b'], retries: 2 });
+    await expect(collect(factory.processStream({ prompt: 'hi', signal: AbortSignal.timeout(20) }))).rejects.toMatchObject({ code: 'TIMEOUT' });
+    expect(order).toEqual(['a']);
+  });
+
+  test('a TIMEOUT the provider reports by itself, with the signal still live, is still retried', async () => {
+    let attempts = 0;
+    const provider = makeProvider('x', {
+      process: async () => (++attempts === 1 ? fail('x', 'TIMEOUT') : { success: true, data: 'ok', providerId: 'x' }),
+    });
+    const factory = new AIFactory({ providers: [provider], retry: { retries: 1, baseDelayMs: 1 } });
+    const res = await factory.process({ prompt: 'hi', signal: new AbortController().signal });
+    expect(res.success).toBe(true);
+    expect(attempts).toBe(2);
+  });
 });
 
 describe('response shape', () => {
