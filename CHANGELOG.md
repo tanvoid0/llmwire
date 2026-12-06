@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-06
+
 ### Fixed
 
 - Gemini tool loops on Gemini 3: a `functionCall` part's `thoughtSignature` was dropped, so the next round of a `maxSteps` loop, an `Agent` run or a replayed `Session` sent the call back unsigned and Gemini 3 refused it. The signature is now read onto `ToolCall.signature` (one-shot and streamed) and written back with the call; other providers ignore the field.
