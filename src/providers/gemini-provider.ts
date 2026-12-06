@@ -43,12 +43,32 @@ function usageOf(meta: any): TokenUsage | undefined {
 }
 
 /** Answer text and, when `includeThoughts` was on, the thought parts (`thought: true`) separately. */
-/** `functionCall` parts of a candidate. Gemini sends no call ids; positional ones are made up. */
+/**
+ * `functionCall` parts of a candidate. Gemini sends no call ids; positional ones are made up.
+ * A part's `thoughtSignature` rides along as `signature`, because Gemini 3 refuses the next
+ * round of a tool loop when the call it is answering comes back without it.
+ */
 function toolCallsOf(candidate: any, offset = 0): ToolCall[] {
   const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
   return parts
     .filter((p) => p?.functionCall)
-    .map((p, i) => ({ id: p.functionCall.id ?? `call_${offset + i}`, name: p.functionCall.name ?? '', arguments: p.functionCall.args ?? {} }));
+    .map((p, i) => ({
+      id: p.functionCall.id ?? `call_${offset + i}`,
+      name: p.functionCall.name ?? '',
+      arguments: p.functionCall.args ?? {},
+      ...(typeof p.thoughtSignature === 'string' && { signature: p.thoughtSignature }),
+    }));
+}
+
+/**
+ * What `reasoning: false` sends. Thinking is billed as output and a 2.5 model thinks by
+ * default, so a caller doing transcription rather than judgement pays for reasoning nobody
+ * reads. Only the 2.5 family takes a budget and `thinkingConfig` is a 400 on a model that
+ * does not think, so the gate is the model's name; anything else gets nothing, as before.
+ * Pro cannot switch thinking off: 128 is its floor.
+ */
+function thinkingOff(model: string): Record<string, unknown> {
+  return /gemini-2\.5/i.test(model) ? { thinkingConfig: { thinkingBudget: /pro/i.test(model) ? 128 : 0 } } : {};
 }
 
 /** `functionResponse.response` must be an object: a JSON object result as is, anything else wrapped. */
@@ -172,7 +192,10 @@ export class GeminiProvider extends BaseProvider {
           role: 'model',
           parts: [
             ...(m.content ? [{ text: m.content }] : []),
-            ...m.toolCalls.map((c) => ({ functionCall: { name: c.name, args: parseArgs(c.arguments) } })),
+            ...m.toolCalls.map((c) => ({
+              functionCall: { name: c.name, args: parseArgs(c.arguments) },
+              ...(c.signature && { thoughtSignature: c.signature }),
+            })),
           ],
         });
       } else {
@@ -198,7 +221,7 @@ export class GeminiProvider extends BaseProvider {
         temperature: request.temperature ?? 0.7,
         ...(wantsJson(request) && { responseMimeType: 'application/json' }),
         ...(jsonSchemaOf(request.schema) !== undefined && { responseSchema: jsonSchemaOf(request.schema) }),
-        ...(request.reasoning && { thinkingConfig: { includeThoughts: true } }),
+        ...(request.reasoning ? { thinkingConfig: { includeThoughts: true } } : request.reasoning === false ? thinkingOff(this.resolveModel(request)) : {}),
       },
     };
     if (systemParts.length > 0) {

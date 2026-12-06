@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Gemini tool loops on Gemini 3: a `functionCall` part's `thoughtSignature` was dropped, so the next round of a `maxSteps` loop, an `Agent` run or a replayed `Session` sent the call back unsigned and Gemini 3 refused it. The signature is now read onto `ToolCall.signature` (one-shot and streamed) and written back with the call; other providers ignore the field.
+
+### Added
+
+- `ToolCall.signature`: an opaque provider token that travels with a call when it is replayed as history. Set by Gemini; keep it, never edit it.
+- Gemini `reasoning: false` now switches a 2.5 model's thinking off (`thinkingBudget: 0`, or 128 on Pro, its floor) instead of sending nothing. Other Gemini models still get nothing, since `thinkingConfig` is a 400 on a model that does not think.
+
 ## [2.3.0] - 2026-10-07
 
 ### Added

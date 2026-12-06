@@ -122,6 +122,13 @@ export interface ToolCall {
   name: string;
   /** Parsed JSON; the raw string when the model sent arguments that are not JSON. */
   arguments: any;
+  /**
+   * An opaque token the provider issued with this call and expects back when
+   * the call is replayed as history: Gemini's `thoughtSignature`. Gemini 3
+   * rejects a later round whose function calls have lost it, so keep it on the
+   * call (the tool loop, `Agent` and `Session` already do) and never edit it.
+   */
+  signature?: string;
 }
 
 export interface ToolResult {

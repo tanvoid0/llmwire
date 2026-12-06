@@ -18,7 +18,7 @@ Decisions during Phase 2 that change the plan:
 
 Phase 3 → 2.0.0 (breaking): §11 Phase 3 and §4. `messages[]` with images, tool calling with `maxSteps` and leaked `<function=>` recovery (§13.2), `schema` via Standard Schema, typed chunks with `legacyChunks`, `usage` replaces flat fields, `discover: 'lazy'` default, delete `@deprecated` types, drop provider re-exports from `.` if the size gate still matters, `MIGRATION.md`, Bun in CI.
 
-Known gaps: Gemini `reasoning: false` sends nothing (2.5 Pro cannot disable thinking); OpenAI-format servers have no request-side reasoning toggle; CI publish needs a new `NPM_TOKEN` with 2FA bypass; `doctor` is not unit-tested (it is a network ping by design).
+Known gaps: Gemini `reasoning: false` switches off only the 2.5 family (Pro to its 128 floor); OpenAI-format servers have no request-side reasoning toggle; CI publish needs a new `NPM_TOKEN` with 2FA bypass; `doctor` is not unit-tested (it is a network ping by design).
 
 ---
 

@@ -149,6 +149,26 @@ describe('Gemini', () => {
     expect(res.finishReason).toBe('tool_calls');
   });
 
+  test('thoughtSignature is read onto the call and sent back with it', async () => {
+    const body = capture({ candidates: [{ content: { parts: [{ functionCall: { name: 'get_weather', args: { city: 'Rome' } }, thoughtSignature: 'sig-rome' }] }, finishReason: 'STOP' }] });
+    const signed: Message[] = [
+      CONVERSATION[0],
+      { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name: 'get_weather', arguments: { city: 'Oslo' }, signature: 'sig-oslo' }] },
+      CONVERSATION[2],
+    ];
+    const res = await new GeminiProvider({ apiKey: 'k' }).process({ modelId: 'gemini-3-flash', messages: signed, tools: [weather] });
+    expect(body().contents[1].parts[0]).toEqual({ functionCall: { name: 'get_weather', args: { city: 'Oslo' } }, thoughtSignature: 'sig-oslo' });
+    expect(res.toolCalls).toEqual([{ id: 'call_0', name: 'get_weather', arguments: { city: 'Rome' }, signature: 'sig-rome' }]);
+  });
+
+  test('stream: thoughtSignature survives onto the done chunk', async () => {
+    stubStream([
+      'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather","args":{"city":"Oslo"}},"thoughtSignature":"sig-1"}]},"finishReason":"STOP"}]}\n\n',
+    ]);
+    const chunks = await collect(new GeminiProvider({ apiKey: 'k' }).processStream({ modelId: 'gemini-3-flash', prompt: 'hi', tools: [weather] }));
+    expect((chunks[chunks.length - 1] as DoneChunk).toolCalls?.[0].signature).toBe('sig-1');
+  });
+
   test('a plain-string tool result is wrapped as { result }', async () => {
     const body = capture({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] });
     await new GeminiProvider({ apiKey: 'k' }).process({
@@ -305,4 +325,27 @@ test('nextStepRequest folds prompt into messages', () => {
   const next = nextStepRequest({ messages: [{ role: 'user', content: 'a' }], prompt: 'b', tools: [weather] }, '', [{ id: '1', name: 'get_weather', arguments: {} }], [{ toolCallId: '1', name: 'get_weather', result: 1 }]);
   expect(next.prompt).toBeUndefined();
   expect(next.messages?.map((m) => m.role)).toEqual(['user', 'user', 'assistant', 'tool']);
+});
+
+describe('Gemini reasoning switch', () => {
+  const sent = async (modelId: string, reasoning?: boolean) => {
+    jest.restoreAllMocks(); // `capture` reads the first call of its spy, so each probe needs a fresh one
+    const body = capture({ candidates: [{ content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' }] });
+    await new GeminiProvider({ apiKey: 'k' }).process({ modelId, prompt: 'hi', ...(reasoning !== undefined && { reasoning }) });
+    return body().generationConfig.thinkingConfig;
+  };
+
+  test('reasoning: false turns a 2.5 model off, Pro down to its floor', async () => {
+    expect(await sent('gemini-2.5-flash', false)).toEqual({ thinkingBudget: 0 });
+    expect(await sent('gemini-2.5-pro', false)).toEqual({ thinkingBudget: 128 });
+  });
+
+  test('reasoning: false sends nothing to a model outside the 2.5 family, and unset sends nothing anywhere', async () => {
+    expect(await sent('gemini-2.0-flash', false)).toBeUndefined();
+    expect(await sent('gemini-2.5-flash')).toBeUndefined();
+  });
+
+  test('reasoning: true still asks for the thoughts', async () => {
+    expect(await sent('gemini-2.5-flash', true)).toEqual({ includeThoughts: true });
+  });
 });
